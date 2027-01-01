@@ -17,6 +17,14 @@ published() {
     awk -v tag="$1" '$1 == tag && $2 == "false" {found=1} END {exit !found}' <<<"$index"
 }
 
+release_title() {
+    case $1 in
+        android) printf 'KDE Connect mod apk %s' "$2" ;;
+        desktop) printf 'KDE Connect extensions: desktop %s' "$2" ;;
+        *) return 1 ;;
+    esac
+}
+
 # Resume only our own draft. Never replace a published release or overwrite an asset.
 publish_release() (
     local platform=$1 tag=$2 dir=$3 name=$1-$2
@@ -33,7 +41,7 @@ publish_release() (
     for file in "${files[@]}"; do
         [[ -s $file && -f $file && ! -L $file ]] || { echo "Missing or unsafe asset: $file"; exit 1; }
     done
-    title="KDE Connect extensions: $platform $tag"
+    title=$(release_title "$platform" "$tag")
     notes="Built and tested against KDE Connect $tag from extension commit $commit."
     if [[ $platform == desktop ]]; then
         notes+=" Linux $(uname -m); requires the matching KDE Connect daemon."

@@ -29,7 +29,7 @@ From the project root, with the Android prerequisites above and the JDK on `PATH
 adb install -r .build/app/build/outputs/apk/debug/kdeconnect-android-debug.apk
 ```
 
-Android releases use `android-v<upstream version>` and attach one signed universal `kde-connect-ai-v<upstream version>.apk`. The app keeps the upstream version name with an `-llm` suffix. Its Android update code is `upstream versionCode × 100 + revision` (starting at 1), so stable releases can update the original development build. The weekly job requires the existing signing key and will not generate a replacement.
+Android releases use the title `KDE Connect mod apk v<version>`, Git tag `android-v<version>` and signed universal APK `kde-connect-ai-v<version>.apk`. For example, `android-v1.37.8` is titled `KDE Connect mod apk v1.37.8`. The app keeps the upstream version name with an `-llm` suffix. Its Android update code is `upstream versionCode × 100 + revision` (starting at 1), so stable releases can update the original development build. The weekly job requires the existing signing key and will not generate a replacement.
 
 ## Weekly updates
 
@@ -53,7 +53,7 @@ Orca lists any nonzero precheck or timeout as `skipped_precheck`. Run `./tools/w
 
 To recreate the schedule, restore the key and build tools, run `./build.sh` first and check for an existing automation to avoid duplicates. In Orca use the name and schedule above, a 2,880-minute grace period, OMP, existing workspace (this checkout), session reuse off, and precheck `./tools/weekly.sh --check` with a 120-second timeout. Use this prompt:
 
-> Run `./tools/weekly.sh` once from the workspace root and wait for completion. The script handles notifications and private GitHub Releases. Report only this run’s builds, release URLs or failures and the log path. If nothing is eligible, say so and stop. Do not retry, edit sources, resolve conflicts, install, commit, push branches, manually upload anything, or expose signing material.
+> Run `./tools/weekly.sh` once from the workspace root and wait for completion. The script handles notifications and private GitHub Releases. For a new Android release, verify the title `KDE Connect mod apk v<version>` and tag `android-v<version>` and report any mismatch. Report only this run’s builds, release URLs or failures and the log path. If nothing is eligible, say so and stop. Do not retry, edit sources, resolve conflicts, install, commit, push branches, manually upload anything, or expose signing material.
 
 ### Review and adopt an update
 
