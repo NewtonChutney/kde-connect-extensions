@@ -172,7 +172,7 @@ build_release() (
     mkdir -p "$work/.build" "$work/result"
     git archive "$revision" "$platform" build.sh | tar -x -C "$work"
     if [[ $platform == android ]]; then
-        mkdir -p .signing
+        [[ -s .signing/llm.keystore ]] || { echo 'Restore the Android signing key before publishing.'; exit 1; }
         ln -s "$PWD/.signing" "$work/.signing"
     fi
     cd "$work"
@@ -186,7 +186,7 @@ build_release() (
         android_revision=$(git -C .build/android rev-parse "refs/tags/$latest_android^{commit}")
         printf 'android_tag=%s\nandroid_revision=%s\n' "$latest_android" "$android_revision" >upstream.env
         ./build.sh --android-only
-        cp .build/app/build/outputs/apk/debug/kdeconnect-android-debug.apk result/
+        cp .build/app/build/outputs/apk/debug/kdeconnect-android-debug.apk "result/kde-connect-ai-$latest_android.apk"
     fi
     cp upstream.env "$platform"/*.patch result/
     printf '%s\n' "$revision" >result/extension-commit

@@ -27,7 +27,7 @@ On a Linux desktop with systemd, paste this into a terminal as your normal user.
 
 ## 2. Pair your phone
 
-Install the APK from an `android-v…` release. If no APK is listed, follow the [Android build instructions](agents.md#android-only). **KDE Connect AI** installs alongside the store app and needs its own pairing.
+Download `kde-connect-ai-v….apk` from the newest [Android release](https://github.com/NewtonChutney/kde-connect-extensions/releases?q=android-v). Open it on your phone and allow installation from that source if prompted. **KDE Connect AI** installs alongside the store app and needs its own pairing. Android and desktop releases have independent version numbers.
 
 1. Connect both devices to the same Wi-Fi network or a private hotspot. Internet access isn’t required.
 2. Open **KDE Connect AI** on your phone, select the laptop and request pairing. Check that the codes match before accepting on Linux.

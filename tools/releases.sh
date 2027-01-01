@@ -27,7 +27,7 @@ publish_release() (
     [[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid extension commit'; exit 1; }
     case $platform in
         desktop) files=(kdeconnect_clipboard.so kdeconnect_llm.so) ;;
-        android) files=(kdeconnect-android-debug.apk) ;;
+        android) files=("kde-connect-ai-$tag.apk") ;;
         *) exit 1 ;;
     esac
     for file in "${files[@]}"; do
@@ -37,6 +37,8 @@ publish_release() (
     notes="Built and tested against KDE Connect $tag from extension commit $commit."
     if [[ $platform == desktop ]]; then
         notes+=" Linux $(uname -m); requires the matching KDE Connect daemon."
+    else
+        notes+=$'\n\nInstall the signed universal APK to add KDE Connect AI alongside the store app. Open it and pair with your laptop. The Linux plugins are in the separate desktop releases.'
     fi
     notes+=$'\n\nSHA-256:\n\n'
     notes+=$(sha256sum "${files[@]}" | sed 's/^/    /')

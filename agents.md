@@ -29,11 +29,13 @@ From the project root, with the Android prerequisites above and the JDK on `PATH
 adb install -r .build/app/build/outputs/apk/debug/kdeconnect-android-debug.apk
 ```
 
+Android releases use `android-v<upstream version>` and attach one signed universal `kde-connect-ai-v<upstream version>.apk`. The app keeps the upstream version name with an `-llm` suffix. Its Android update code is `upstream versionCode × 100 + revision` (starting at 1), so stable releases can update the original development build. The weekly job requires the existing signing key and will not generate a replacement.
+
 ## Weekly updates
 
 **Orca → Automations → KDE Connect: weekly upstream rebase and rebuild** checks every Saturday at **09:00 Asia/Kolkata**, with a 48-hour catch-up window. The scheduled precheck `./tools/weekly.sh --check` exits 0 for a new eligible build or a pending upload, and 3 when there is nothing to do. With no work, Orca skips OMP, builds and notifications. **Run now** bypasses Orca’s precheck, but `./tools/weekly.sh` repeats the check before doing any work.
 
-Only the **newest stable numeric tag** (`vMAJOR.MINOR.PATCH`) for each platform is eligible. Desktop excludes development patch numbers 80 and above. Branch tips, superseded releases, and tags at or below the committed or last successfully built version are skipped. A failed build remains eligible for retry. The initial Android base is ahead of v1.37.8; the updater waits for a newer tag rather than building that snapshot. Desktop waits for the installed KDE Connect version to match the newest tag because it uses private headers. This does not block an Android release.
+Only the **newest stable numeric tag** (`vMAJOR.MINOR.PATCH`) for each platform is eligible. Desktop excludes development patch numbers 80 and above. Branch tips, superseded releases, and tags at or below the committed or last successfully built version are skipped. A failed build remains eligible for retry. Desktop waits for the installed KDE Connect version to match the newest tag because it uses private headers. This does not block an Android release.
 
 ### Private release uploads
 
