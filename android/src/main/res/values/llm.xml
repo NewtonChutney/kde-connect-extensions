@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL -->
+<resources>
+    <string name="pref_plugin_llm">AI Chat</string>
+    <string name="pref_plugin_llm_desc">Chat with local language models on a paired computer</string>
+    <string name="llm_model">Select model</string>
+    <string name="llm_refresh">Refresh models</string>
+    <string name="llm_loading">Loading models…</string>
+    <string name="llm_intro">Ask a question</string>
+    <string name="llm_intro_detail">Your messages go to %1$s through KDE Connect. Chat history stays on this phone.</string>
+    <string name="llm_prompt">Message</string>
+    <string name="llm_send">Send message</string>
+    <string name="llm_stop">Stop</string>
+    <string name="llm_generating">Generating…</string>
+    <string name="llm_regenerate">Regenerate</string>
+    <string name="llm_interrupted">Reply interrupted</string>
+    <string name="llm_copy_code">Copy code</string>
+    <string name="llm_clear">Clear chat</string>
+    <string name="llm_clear_title">Clear this chat?</string>
+    <string name="llm_clear_body">This stops any reply and removes the saved conversation with %1$s from this phone.</string>
+    <string name="llm_disconnected">Disconnected. Waiting for KDE Connect to reconnect…</string>
+    <string name="llm_too_long">Message exceeds the 65,536 character limit.</string>
+    <string name="llm_timeout">No response. Enable AI Chat for this phone in KDE Connect on the computer, then refresh.</string>
+    <string name="llm_delivery_failed">Could not send the request. Check your connection.</string>
+    <string name="llm_remote_error">The computer could not complete this request.</string>
+    <string name="llm_bad_response">Unexpected reply from the computer.</string>
+    <string name="llm_incomplete">Part of the reply was lost. Regenerate to try again.</string>
+    <string name="llm_empty_reply">The model returned an empty reply.</string>
+    <string name="llm_no_models">No models available. Load a model on the computer and refresh.</string>
+    <string name="llm_history_error">Could not access local chat history. Changes may not be saved.</string>
+</resources>

@@ -1,0 +1,56 @@
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -76,7 +76,7 @@
+     }
+     signingConfigs {
+         getByName("debug") {
+-            storeFile = file("debug.keystore")
++            storeFile = file("../../.signing/llm.keystore")
+             storePassword = "android"
+             keyAlias = "androiddebugkey"
+             keyPassword = "android"
+@@ -87,8 +87,9 @@
+             isMinifyEnabled = false
+             isShrinkResources = false
+             signingConfig = signingConfigs.getByName("debug")
+-            applicationIdSuffix = ".debug"
+-            versionNameSuffix = "-debug"
++            isDebuggable = false
++            applicationIdSuffix = ".llm"
++            versionNameSuffix = "-llm"
+         }
+         getByName("release") {
+             isMinifyEnabled = true
+@@ -264,6 +265,7 @@
+     coreLibraryDesugaring(libs.android.desugarJdkLibsNio)
+ 
+     // Compose
++    implementation("org.commonmark:commonmark:0.24.0")
+     implementation(libs.androidx.compose.material3)
+     implementation(libs.androidx.compose.material.icons)
+     implementation(libs.androidx.activity.compose)
+--- a/src/main/AndroidManifest.xml
++++ b/src/main/AndroidManifest.xml
+@@ -75,7 +75,7 @@
+     <application
+         android:icon="@mipmap/ic_launcher"
+         android:roundIcon="@mipmap/ic_launcher_round"
+-        android:label="@string/kde_connect"
++        android:label="KDE Connect AI"
+         android:banner="@mipmap/ic_launcher_banner"
+         android:supportsRtl="true"
+         android:allowBackup="false"
+@@ -476,6 +476,13 @@
+                 <action android:name="android.service.controls.ControlsProviderService" />
+             </intent-filter>
+         </service>
++
++        <activity
++            android:name="org.kde.kdeconnect.plugins.llm.LlmActivity"
++            android:label="@string/pref_plugin_llm"
++            android:exported="false"
++            android:parentActivityName="org.kde.kdeconnect.ui.MainActivity"
++            android:windowSoftInputMode="adjustResize" />
+     </application>
+ 
+ </manifest>

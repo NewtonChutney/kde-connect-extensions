@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clipboard_image_failed">Could not send this photo. Copy a PNG, JPEG, WebP or GIF up to 50 MB and try again.</string>
+</resources>

@@ -1,0 +1,10 @@
+{
+    "KPlugin": {
+        "Name": "AI Chat",
+        "Description": "Allow this device to list models and chat with the local LM Studio server",
+        "Icon": "dialog-messages",
+        "EnabledByDefault": false
+    },
+    "X-KdeConnect-OutgoingPacketType": ["kdeconnect.llm.response"],
+    "X-KdeConnect-SupportedPacketType": ["kdeconnect.llm.request"]
+}

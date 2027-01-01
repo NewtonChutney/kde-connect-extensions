@@ -1,0 +1,227 @@
+--- a/src/main/java/org/kde/kdeconnect/plugins/clipboard/ClipboardListener.kt
++++ b/src/main/java/org/kde/kdeconnect/plugins/clipboard/ClipboardListener.kt
+@@ -10,6 +10,7 @@
+ import android.content.ClipDescription
+ import android.content.ClipboardManager
+ import android.content.Context
++import android.net.Uri
+ import android.os.Build
+ import android.os.Handler
+ import android.os.Looper
+@@ -21,6 +22,8 @@
+ import java.text.SimpleDateFormat
+ import java.util.Date
+ import java.util.Locale
++import java.util.concurrent.CopyOnWriteArraySet
++import java.util.concurrent.atomic.AtomicLong
+ 
+ class ClipboardListener {
+     enum class ClipboardContentType {
+@@ -30,10 +33,27 @@
+ 
+     interface ClipboardObserver {
+         fun clipboardChanged(content: String, contentType: ClipboardContentType)
++        fun imageChanged(uri: Uri, contentType: ClipboardContentType)
+     }
+ 
+-    private val observers: HashSet<ClipboardObserver> = HashSet()
++    private val observers = CopyOnWriteArraySet<ClipboardObserver>()
++    private var currentImage: Uri? = null
++    private val revision = AtomicLong()
+ 
++    // A slow transfer must not overwrite text or a newer photo copied in the meantime.
++    fun beginImageTransfer(): Long = revision.incrementAndGet()
++
++    fun setImage(uri: Uri, expected: Long): Boolean {
++        if (!this::cm.isInitialized || revision.get() != expected) return false
++        val clip = ClipData.newUri(context.contentResolver, "KDE Connect", uri)
++        currentImage = uri
++        currentContent = null
++        currentContentType = ClipboardContentType.Text
++        updateTimestamp = System.currentTimeMillis()
++        cm.setPrimaryClip(clip)
++        return true
++    }
++
+     private val context: Context
+     var currentContent: String? = null
+         private set
+@@ -78,14 +98,29 @@
+ 
+     fun onClipboardChanged() {
+         try {
+-            val clip = cm.primaryClip!!
+-            val item = clip.getItemAt(0)
+-            val content = item.coerceToText(context).toString()
++            val clip = cm.primaryClip
++            val item = clip?.getItemAt(0)
+             val contentType = detectContentType(clip)
++            if (item == null || item.uri?.scheme == "content" || item.uri?.scheme == "file") {
++                val uri = item?.uri
++                if (uri != null && uri == currentImage && contentType == currentContentType) return
++                revision.incrementAndGet()
++                updateTimestamp = System.currentTimeMillis()
++                currentContent = null
++                currentImage = uri
++                currentContentType = contentType
++                if (uri?.scheme == "content") {
++                    for (observer in observers) observer.imageChanged(uri, contentType)
++                }
++                return
++            }
++            val content = item.coerceToText(context).toString()
+ 
+             if (content == currentContent && contentType == currentContentType) {
+                 return
+             }
++            revision.incrementAndGet()
++            currentImage = null
+             updateTimestamp = System.currentTimeMillis()
+             currentContent = content
+             currentContentType = contentType
+@@ -99,12 +134,14 @@
+     }
+ 
+     fun setText(text: String?) {
++        revision.incrementAndGet()
+         if (this::cm.isInitialized) {
+             if (text == currentContent) {
+                 return
+             }
+             updateTimestamp = System.currentTimeMillis()
+             currentContent = text
++            currentImage = null
+             currentContentType = ClipboardContentType.Text
+             cm.setPrimaryClip(ClipData.newPlainText(null, text))
+         }
+--- a/src/main/java/org/kde/kdeconnect/plugins/clipboard/ClipboardPlugin.kt
++++ b/src/main/java/org/kde/kdeconnect/plugins/clipboard/ClipboardPlugin.kt
+@@ -7,15 +7,21 @@
+ 
+ import android.Manifest
+ import android.app.Activity
+-import android.content.ClipData
+ import android.content.ClipboardManager
+ import android.content.Context
++import android.net.Uri
+ import android.content.pm.PackageManager
+ import android.os.Build
+ import android.widget.Toast
+ import androidx.annotation.VisibleForTesting
+ import androidx.core.content.ContextCompat
+ import androidx.core.content.getSystemService
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.cancelChildren
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
+ import org.kde.kdeconnect.NetworkPacket
+ import org.kde.kdeconnect.plugins.Plugin
+ import org.kde.kdeconnect.plugins.PluginFactory.LoadablePlugin
+@@ -39,9 +45,30 @@
+         return PluginSettingsFragment.newInstance(pluginKey, device.deviceId, R.xml.clipboardplugin_preferences)
+     }
+ 
++    private val transfers = CoroutineScope(SupervisorJob() + Dispatchers.IO)
++
++    private fun sendImage(uri: Uri, manual: Boolean) {
++        transfers.launch {
++            val sent = ClipboardImages.send(context, device, uri)
++            if (manual) withContext(Dispatchers.Main) {
++                val message = if (sent) R.string.pref_plugin_clipboard_sent else R.string.clipboard_image_failed
++                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
++            }
++        }
++    }
++
+     override fun onPacketReceived(np: NetworkPacket): Boolean {
+         val content = np.getString("content")
+         when (np.type) {
++            ClipboardImages.TYPE -> {
++                val payload = np.payload ?: return false
++                val listener = ClipboardListener.instance(context)
++                val revision = listener.beginImageTransfer()
++                transfers.launch {
++                    ClipboardImages.receive(context, listener, revision, payload)
++                }.invokeOnCompletion { payload.close() }
++                return true
++            }
+             (PACKET_TYPE_CLIPBOARD) -> {
+                 ClipboardListener.instance(context).setText(content)
+                 return true
+@@ -62,17 +89,17 @@
+     }
+ 
+     private val observer: ClipboardObserver = object : ClipboardObserver {
++        private fun skip(type: ClipboardListener.ClipboardContentType) =
++            type == ClipboardListener.ClipboardContentType.Password &&
++                preferences.getBoolean(context.getString(R.string.clipboard_preference_key_skip_sensitive), false)
++
+         override fun clipboardChanged(content: String, contentType: ClipboardListener.ClipboardContentType) {
+-            if (contentType == ClipboardListener.ClipboardContentType.Password &&
+-                preferences.getBoolean(
+-                    context.getString(R.string.clipboard_preference_key_skip_sensitive),
+-                    false,
+-                )
+-            ) {
+-                return
+-            }
+-            propagateClipboard(content)
++            if (!skip(contentType)) propagateClipboard(content)
+         }
++
++        override fun imageChanged(uri: Uri, contentType: ClipboardListener.ClipboardContentType) {
++            if (!skip(contentType)) sendImage(uri, manual = false)
++        }
+     }
+ 
+     @VisibleForTesting
+@@ -107,11 +134,12 @@
+ 
+     override fun onDestroy() {
+         ClipboardListener.instance(context).removeObserver(observer)
++        transfers.coroutineContext.cancelChildren()
+     }
+ 
+-    override val supportedPacketTypes: Array<String> = arrayOf(PACKET_TYPE_CLIPBOARD, PACKET_TYPE_CLIPBOARD_CONNECT)
++    override val supportedPacketTypes = arrayOf(PACKET_TYPE_CLIPBOARD, PACKET_TYPE_CLIPBOARD_CONNECT, ClipboardImages.TYPE)
+ 
+-    override val outgoingPacketTypes: Array<String> = arrayOf(PACKET_TYPE_CLIPBOARD, PACKET_TYPE_CLIPBOARD_CONNECT)
++    override val outgoingPacketTypes = supportedPacketTypes + ClipboardImages.FILE
+ 
+     override fun getUiButtons(): List<PluginUiButton> {
+         return if (!canSyncAutomatically(context)) {
+@@ -137,14 +165,15 @@
+     private fun userInitiatedSendClipboard() {
+         if (isDeviceInitialized) {
+             val clipboardManager = context.getSystemService<ClipboardManager>()!!
+-            val item: ClipData.Item
+-            if (clipboardManager.hasPrimaryClip()) {
+-                item = clipboardManager.primaryClip!!.getItemAt(0)
+-                val content = item.coerceToText(this.context).toString()
+-                // Don't check if the content is sensitive, just send it
+-                this.propagateClipboard(content)
+-                Toast.makeText(this.context, R.string.pref_plugin_clipboard_sent, Toast.LENGTH_SHORT).show()
++            val item = clipboardManager.primaryClip?.getItemAt(0) ?: return
++            val uri = item.uri
++            if (uri != null && (uri.scheme == "content" || uri.scheme == "file")) {
++                sendImage(uri, manual = true)
++                return
+             }
++            // Explicit sends, unlike automatic sync, include sensitive clips.
++            propagateClipboard(item.coerceToText(context).toString())
++            Toast.makeText(context, R.string.pref_plugin_clipboard_sent, Toast.LENGTH_SHORT).show()
+         }
+     }
+ 
+--- a/src/main/res/xml/fileprovider_paths.xml
++++ b/src/main/res/xml/fileprovider_paths.xml
+@@ -7,6 +7,7 @@
+ -->
+ 
+ <paths>
++    <cache-path name="clipboard_images" path="clipboard-images/" />
+     <external-path
+         name="external_files"
+         path="." />

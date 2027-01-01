@@ -1,0 +1,6 @@
+/.build/
+/.signing/
+*.keystore
+*.jks
+local.properties
+.env

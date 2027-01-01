@@ -1,0 +1,197 @@
+--- a/clipboardplugin.cpp
++++ b/clipboardplugin.cpp
+@@ -7,6 +7,7 @@
+ #include "clipboardplugin.h"
+ 
+ #include "clipboardlistener.h"
++#include "clipboardimage.h"
+ #include "core/daemon.h"
+ #include "core/filetransferjob.h"
+ #include "plugin_clipboard_debug.h"
+@@ -85,15 +86,21 @@
+ {
+     const bool isFile = content.typeId() == QMetaType::QUrl || content.typeId() == QMetaType::QImage;
+     const QSet<QString> remoteCapabilities = device()->incomingCapabilities();
+-    if (isFile && !remoteCapabilities.isEmpty() && !remoteCapabilities.contains(PACKET_TYPE_CLIPBOARD_FILE)) {
++    // Image-only peers must never receive arbitrary documents copied in a file manager.
++    const bool imageOnly = remoteCapabilities.contains(PACKET_TYPE_CLIPBOARD_IMAGE)
++        && !remoteCapabilities.contains(PACKET_TYPE_CLIPBOARD_FILE);
++    if (isFile && !imageOnly && !remoteCapabilities.isEmpty() && !remoteCapabilities.contains(PACKET_TYPE_CLIPBOARD_FILE)) {
+         qCDebug(KDECONNECT_PLUGIN_CLIPBOARD) << "Remote device doesn't support clipboard files, not syncing";
+         return;
+     }
+ 
+     if (content.typeId() == QMetaType::QUrl) {
+-        NetworkPacket np{PACKET_TYPE_CLIPBOARD_FILE};
++        NetworkPacket np{imageOnly ? PACKET_TYPE_CLIPBOARD_IMAGE : PACKET_TYPE_CLIPBOARD_FILE};
+ 
+         QUrl url = content.toUrl();
++        if (imageOnly && !ClipboardImage::canSendFile(url)) {
++            return;
++        }
+         QSharedPointer<QFile> ioFile(new QFile(url.toLocalFile()));
+ 
+         const qsizetype fileSize = ioFile->size();
+@@ -109,7 +116,9 @@
+             return;
+         } else {
+             np.setPayload(ioFile, ioFile->size());
+-            np.set<QString>(QStringLiteral("filename"), url.fileName());
++            if (!imageOnly) {
++                np.set<QString>(QStringLiteral("filename"), url.fileName());
++            }
+         }
+ 
+         sendPacket(np);
+@@ -127,11 +136,13 @@
+                 return;
+             }
+ 
+-            NetworkPacket np{PACKET_TYPE_CLIPBOARD_FILE};
++            buffer->close();
++            NetworkPacket np{imageOnly ? PACKET_TYPE_CLIPBOARD_IMAGE : PACKET_TYPE_CLIPBOARD_FILE};
++            np.setPayload(buffer, imageSize);
++            if (!imageOnly) {
++                np.set<QString>(QStringLiteral("filename"), QString::number(QDateTime::currentMSecsSinceEpoch()) + CLIPBOARD_IMAGE_EXTENSION);
++            }
+ 
+-            np.setPayload(buffer, buffer->size());
+-            np.set<QString>(QStringLiteral("filename"), QString::number(QDateTime::currentMSecsSinceEpoch()) + CLIPBOARD_IMAGE_EXTENSION);
+-
+             sendPacket(np);
+         } else {
+             qCDebug(KDECONNECT_PLUGIN_CLIPBOARD) << "Could not copy clipboard image";
+@@ -153,6 +164,10 @@
+         return;
+     }
+ 
++    // The timestamped reconnect packet is text-only; never serialize a local path or image.
++    if (ClipboardListener::instance()->currentContent().typeId() != QMetaType::QString) {
++        return;
++    }
+     NetworkPacket np(PACKET_TYPE_CLIPBOARD_CONNECT,
+                      {{QStringLiteral("content"), ClipboardListener::instance()->currentContent()},
+                       {QStringLiteral("timestamp"), ClipboardListener::instance()->updateTimestamp()}});
+@@ -161,6 +176,10 @@
+ 
+ void ClipboardPlugin::receivePacket(const NetworkPacket &np)
+ {
++    if (np.type() == PACKET_TYPE_CLIPBOARD_IMAGE) {
++        ClipboardImage::receive(np, this, config()->getInt(QStringLiteral("maxClipboardFileSizeMB"), 50));
++        return;
++    }
+     if (np.type() == PACKET_TYPE_CLIPBOARD_FILE) {
+         if (np.hasPayload() && np.has(QStringLiteral("filename"))) {
+             QTemporaryDir tmpDir;
+--- a/clipboardplugin.h
++++ b/clipboardplugin.h
+@@ -32,6 +32,7 @@
+  * }
+  */
+ #define PACKET_TYPE_CLIPBOARD_FILE QStringLiteral("kdeconnect.clipboard.file")
++#define PACKET_TYPE_CLIPBOARD_IMAGE QStringLiteral("kdeconnect.clipboard.image")
+ 
+ /**
+  * Packet containing clipboard contents and a timestamp that the contents were last updated, sent
+--- a/clipboardlistener.cpp
++++ b/clipboardlistener.cpp
+@@ -18,7 +18,6 @@
+ #include <QUrl>
+ #include <QVariant>
+ #include <QtCore>
+-#include <QtWidgets/qapplication.h>
+ 
+ QVariant ClipboardListener::currentContent()
+ {
+@@ -46,6 +45,7 @@
+ 
+ void ClipboardListener::refreshContent(const QVariant &content, ClipboardListener::ClipboardContentType contentType)
+ {
++    ++m_revision;
+     m_updateTimestamp = QDateTime::currentDateTime().toMSecsSinceEpoch();
+     m_currentContent = content;
+     m_currentContentType = contentType;
+@@ -76,7 +76,7 @@
+     }
+ 
+     const QMimeData *currentMime = clipboard->mimeData(QClipboard::Clipboard);
+-    if (currentMime && currentMime->hasUrls()) {
++    if (currentMime && currentMime->hasUrls() && !currentMime->hasImage()) {
+         const QList<QUrl> &urls = currentMime->urls();
+         // Even though the mime data announces URLs, fetching them might still fail.
+         if (urls.isEmpty()) {
+@@ -88,8 +88,9 @@
+             return;
+         }
+ 
+-        refreshContent(url, ClipboardListener::ClipboardContentTypeFile);
+-        Q_EMIT clipboardChanged(url, ClipboardListener::ClipboardContentTypeFile);
++        if (contentType != ClipboardContentTypePassword) contentType = ClipboardContentTypeFile;
++        refreshContent(url, contentType);
++        Q_EMIT clipboardChanged(url, contentType);
+     } else if (currentMime && currentMime->hasImage()) {
+         const QImage imageData = qvariant_cast<QImage>(currentMime->imageData());
+ 
+@@ -97,8 +98,9 @@
+             return;
+         }
+ 
+-        refreshContent(imageData, ClipboardListener::ClipboardContentTypeFile);
+-        Q_EMIT clipboardChanged(imageData, ClipboardListener::ClipboardContentTypeFile);
++        if (contentType != ClipboardContentTypePassword) contentType = ClipboardContentTypeFile;
++        refreshContent(imageData, contentType);
++        Q_EMIT clipboardChanged(imageData, contentType);
+     } else {
+         const QString content = clipboard->text(QClipboard::Clipboard);
+         if ((content.isEmpty() || content == m_currentContent) && contentType == m_currentContentType) {
+@@ -110,6 +112,16 @@
+     }
+ }
+ 
++void ClipboardListener::setImage(const QImage &image, quint64 revision)
++{
++    if (revision != m_revision || image.isNull()) {
++        return;
++    }
++    refreshContent(image, ClipboardContentTypeFile);
++    auto *mime = new QMimeData;
++    mime->setImageData(image);
++    clipboard->setMimeData(mime, QClipboard::Clipboard);
++}
+ void ClipboardListener::setText(const QString &content)
+ {
+     refreshContent(content, ClipboardListener::ClipboardContentTypeUnknown);
+--- a/clipboardlistener.h
++++ b/clipboardlistener.h
+@@ -41,10 +41,13 @@
+ 
+ private:
+     qint64 m_updateTimestamp = 0;
++    quint64 m_revision = 0;
+ 
+ public:
+     static ClipboardListener *instance();
+ 
++    quint64 beginImageTransfer() { return ++m_revision; }
++    void setImage(const QImage &image, quint64 revision);
+     void setText(const QString &content);
+     void setFile(const KJob *job);
+ 
+--- a/kdeconnect_clipboard.json
++++ b/kdeconnect_clipboard.json
+@@ -150,11 +150,13 @@
+     "X-KdeConnect-OutgoingPacketType": [
+         "kdeconnect.clipboard",
+         "kdeconnect.clipboard.connect",
+-        "kdeconnect.clipboard.file"
++        "kdeconnect.clipboard.file",
++        "kdeconnect.clipboard.image"
+     ],
+     "X-KdeConnect-SupportedPacketType": [
+         "kdeconnect.clipboard",
+         "kdeconnect.clipboard.connect",
+-        "kdeconnect.clipboard.file"
++        "kdeconnect.clipboard.file",
++        "kdeconnect.clipboard.image"
+     ]
+ }

@@ -1,0 +1,55 @@
+cmake_minimum_required(VERSION 3.22)
+project(kdeconnect_llm LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+add_compile_definitions(QT_NO_KEYWORDS QT_NO_CAST_FROM_ASCII)
+find_package(Qt6 6.10 REQUIRED COMPONENTS Core Network Gui Concurrent)
+find_package(KF6CoreAddons REQUIRED)
+find_package(KF6GuiAddons REQUIRED)
+find_package(Git REQUIRED)
+
+# KDE Connect ships its library but not its private headers. Match the daemon's release.
+set(KDECONNECT_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../.build/desktop" CACHE PATH "Matching kdeconnect-kde source tree")
+if(NOT EXISTS "${KDECONNECT_SOURCE}/core/kdeconnectplugin.h")
+    message(FATAL_ERROR "Set KDECONNECT_SOURCE to a kdeconnect-kde checkout matching your installed daemon")
+endif()
+find_library(KDECONNECT_CORE NAMES kdeconnectcore libkdeconnectcore.so.26 REQUIRED)
+
+add_library(bridge STATIC bridge.cpp bridge.h)
+target_link_libraries(bridge PUBLIC Qt6::Core Qt6::Network)
+add_library(kdeconnect_llm MODULE llmplugin.cpp)
+target_link_libraries(kdeconnect_llm PRIVATE bridge)
+include(GenerateExportHeader)
+generate_export_header(kdeconnect_llm BASE_NAME kdeconnectcore)
+
+# Preserve the original clipboard plugin ID, preferences, D-Bus interface and
+# translations. Patch a build-local copy, never the checkout or distribution.
+set(clip "${CMAKE_CURRENT_BINARY_DIR}/clipboard")
+file(MAKE_DIRECTORY "${clip}")
+foreach(file clipboardplugin.cpp clipboardplugin.h clipboardlistener.cpp clipboardlistener.h kdeconnect_clipboard.json)
+    configure_file("${KDECONNECT_SOURCE}/plugins/clipboard/${file}" "${clip}/${file}" COPYONLY)
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/clipboard.patch")
+execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index "${CMAKE_CURRENT_SOURCE_DIR}/clipboard.patch"
+                WORKING_DIRECTORY "${clip}" COMMAND_ERROR_IS_FATAL ANY)
+add_library(kdeconnect_clipboard MODULE "${clip}/clipboardlistener.cpp" "${clip}/clipboardplugin.cpp" clipboardimage.cpp)
+target_include_directories(kdeconnect_clipboard PRIVATE "${clip}" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(kdeconnect_clipboard PRIVATE KF6::GuiAddons Qt6::Concurrent)
+
+foreach(plugin kdeconnect_llm kdeconnect_clipboard)
+    set_target_properties(${plugin} PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden)
+    target_include_directories(${plugin} PRIVATE "${KDECONNECT_SOURCE}" "${KDECONNECT_SOURCE}/core" "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(${plugin} PRIVATE Qt6::Network KF6::CoreAddons "${KDECONNECT_CORE}")
+    install(TARGETS ${plugin} LIBRARY DESTINATION lib/kdeconnect-llm/kdeconnect)
+endforeach()
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(bridgetest tests/bridgetest.cpp)
+    target_link_libraries(bridgetest PRIVATE bridge Qt6::Test)
+    add_test(NAME bridge COMMAND bridgetest)
+endif()
