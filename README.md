@@ -22,19 +22,17 @@ adb install -r .build/app/build/outputs/apk/debug/kdeconnect-android-debug.apk
 
 ## Weekly updates
 
-Run `./tools/install-timer.sh` once from the clone you intend to keep. It installs a **local systemd user timer** for Monday at 09:00 local time. If the laptop is off, the missed run starts when the user manager next runs. The laptop needs network access; this is not GitHub Actions. Reinstall the timer if you move the checkout. A fresh computer needs its own timer, build tools and signing key.
+**Orca → Automations → KDE Connect: weekly upstream rebase and rebuild** runs every Monday at **09:00 Asia/Kolkata**. Orca can catch up once within 24 hours of a missed run. Each run opens a fresh OMP terminal in the existing local workspace so it can use the local toolchain, cache and signing key. Check the automation’s run history and terminal for the report. Use **Run now** to launch it manually or disable it in Automations to stop the schedule. For a direct run without Orca, execute `./tools/weekly.sh` from the project root.
 
-The service uses the user manager's environment, not your interactive shell. For nonstandard tool locations, set `JAVA_HOME`, `ANDROID_HOME`, `CMAKE_PREFIX_PATH` or `GRADLE` as needed in `~/.config/kde-connect-extensions.env` (one `NAME=/absolute/path` per line; `GRADLE` names the executable). No GitHub token is required for upstream checks.
+The schedule lives in Orca, not in GitHub. To recreate it on another machine, restore the key, configure the build tools for the Orca terminal, and run `./build.sh` first. Ensure the local Orca scheduler, OMP and network are available. In **Automations**, check for an existing entry before creating one. Use the name and schedule above, a 1,440-minute missed-run grace period, OMP, **existing workspace** (this checkout), session reuse off, and this prompt:
 
-```sh
-systemctl --user list-timers kde-connect-extensions.timer
-systemctl --user start kde-connect-extensions.service   # run now, wait for completion
-journalctl --user -u kde-connect-extensions.service -n 100 --no-pager
-```
+> From the existing kde-connect-extensions workspace root, run `./tools/weekly.sh` once and wait for completion. It checks both upstream releases, rebases patches in a disposable directory, tests and rebuilds Linux and Android. Report the installed and available versions, any pending updates, test and build results, and successful artifacts in `.build/weekly/latest/`. If it fails, report the first actionable error or conflict and stop; do not treat previous artifacts as new. Do not edit sources, resolve conflicts, install, commit, push, or expose signing material.
+
+If migrating from the previous timer, run `systemctl --user disable --now kde-connect-extensions.timer` to prevent duplicate builds. Orca does not load the old systemd environment file.
 
 The job snapshots the local **committed HEAD** (not uncommitted edits or a pull from GitHub). It checks numeric release tags on [KDE Connect Android](https://github.com/KDE/kdeconnect-android/tags) and [KDE Connect desktop](https://github.com/KDE/kdeconnect-kde/tags). The initial Android pin is 28 commits past v1.37.8; the updater keeps that SHA until a newer tag appears. Desktop skips development tags such as `.80` and `.90` and targets the installed stable version, reporting newer releases until you upgrade the system package. Unknown versions and downgrades stop the run.
 
-In `.build/weekly/work`, the job imports each patch onto its old upstream base, runs `git rebase --onto` and regenerates the diffs if the base changed. New extension files stay separate. Both builds and tests run even without a release. This executes upstream build code as your user and signs the APK with your local key. **It does not install, push, or change your branch.** Successful runs publish the APK, both Linux modules, patches, pins and source commit in `.build/weekly/latest/`, retaining one `previous/`. If a run fails, inspect the journal and `work/.build/{android,desktop}` before retrying; the next run replaces `work`. A conflict requires manually porting the affected patch to the new source and updating its pin together. Fix missing SDK or library dependencies before retrying.
+In `.build/weekly/work`, the job imports each patch onto its old upstream base, runs `git rebase --onto` and regenerates the diffs if the base changed. New extension files stay separate. Both builds and tests run even without a release. This executes upstream build code as your user and signs the APK with your local key. **It does not install, push, or change your branch.** Successful runs publish the APK, both Linux modules, patches, pins and source commit in `.build/weekly/latest/`, retaining one `previous/`. If a run fails, inspect the Orca terminal and `.build/weekly/work/.build/{android,desktop}` before retrying; the next run replaces `work`. A conflict requires manually porting the affected patch to the new source and updating its pin together. Fix missing SDK or library dependencies before retrying.
 
 ### Review and adopt an update
 
@@ -56,7 +54,7 @@ git commit -m 'Refresh KDE Connect upstream pins and overlays'
 git push
 ```
 
-Install the rebuilt modules and APK with the commands above. For a failed upgrade, restore the last working pins and patches together; desktop headers must still match the installed daemon. To disable the task, run `systemctl --user disable --now kde-connect-extensions.timer`. To remove it, also delete `kde-connect-extensions.{service,timer}` from `~/.config/systemd/user/` and run `systemctl --user daemon-reload`.
+Install the rebuilt modules and APK with the commands above. For a failed upgrade, restore the last working pins and patches together; desktop headers must still match the installed daemon.
 
 ## Travel setup
 
