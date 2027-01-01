@@ -13,6 +13,11 @@ if [[ -d $tools/sdk ]]; then export ANDROID_HOME=${ANDROID_HOME:-$tools/sdk}; fi
 export GRADLE_USER_HOME=${GRADLE_USER_HOME:-$tools/gradle-home}
 export KDECONNECT_TOOLS="$tools"
 
+if [[ ${1:-} == --android-only ]]; then
+    shift
+    exec ./android/build.sh --no-daemon "$@"
+fi
+
 installed=$(kdeconnect-cli --version | awk '{print $NF}')
 if [[ v$installed != "$desktop_tag" ]]; then
     echo "KDE Connect $installed installed; expected $desktop_tag. Run tools/weekly.sh to refresh the pins." >&2
@@ -30,4 +35,6 @@ git -C .build/desktop archive "$desktop_tag" core plugins/clipboard | tar -x -C 
 cmake -S desktop -B .build/linux -DCMAKE_BUILD_TYPE=Release -DKDECONNECT_SOURCE="$source_dir" -UKDECONNECT_CORE
 cmake --build .build/linux -j 3
 ctest --test-dir .build/linux --output-on-failure
-./android/build.sh --no-daemon "$@"
+if [[ ${1:-} != --desktop-only ]]; then
+    ./android/build.sh --no-daemon "$@"
+fi

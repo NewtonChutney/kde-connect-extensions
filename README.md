@@ -22,39 +22,35 @@ adb install -r .build/app/build/outputs/apk/debug/kdeconnect-android-debug.apk
 
 ## Weekly updates
 
-**Orca → Automations → KDE Connect: weekly upstream rebase and rebuild** runs every Monday at **09:00 Asia/Kolkata**. Orca can catch up once within 24 hours of a missed run. Each run opens a fresh OMP terminal in the existing local workspace so it can use the local toolchain, cache and signing key. Check the automation’s run history and terminal for the report. Use **Run now** to launch it manually or disable it in Automations to stop the schedule. For a direct run without Orca, execute `./tools/weekly.sh` from the project root.
+**Orca → Automations → KDE Connect: weekly upstream rebase and rebuild** checks for new stable tags every Saturday at **09:00 Asia/Kolkata**, with a 48-hour catch-up window. The scheduled precheck `./tools/weekly.sh --check` exits 0 if a release is ready and 3 if there is nothing to build. Orca skips the agent on any nonzero exit or timeout (`skipped_precheck` in run history). Run the precheck in a terminal to distinguish no updates from network errors. **Run now** bypasses Orca’s precheck, but `./tools/weekly.sh` repeats the check before building.
 
-The schedule lives in Orca, not in GitHub. To recreate it on another machine, restore the key, configure the build tools for the Orca terminal, and run `./build.sh` first. Ensure the local Orca scheduler, OMP and network are available. In **Automations**, check for an existing entry before creating one. Use the name and schedule above, a 1,440-minute missed-run grace period, OMP, **existing workspace** (this checkout), session reuse off, and this prompt:
+Only the **newest stable numeric tag** (`vMAJOR.MINOR.PATCH`) for each platform is eligible. Desktop excludes development patch numbers 80 and above. Branch tips, superseded releases, and tags at or below the committed or last successfully built version are skipped. A failed build remains eligible for retry. The initial Android base is ahead of v1.37.8; the updater waits for a newer tag rather than building that snapshot. Desktop waits for the installed KDE Connect version to match the newest tag because it uses private headers. This does not block an Android release.
 
-> From the existing kde-connect-extensions workspace root, run `./tools/weekly.sh` once and wait for completion. It checks both upstream releases, rebases patches in a disposable directory, tests and rebuilds Linux and Android. Report the installed and available versions, any pending updates, test and build results, and successful artifacts in `.build/weekly/latest/`. If it fails, report the first actionable error or conflict and stop; do not treat previous artifacts as new. Do not edit sources, resolve conflicts, install, commit, push, or expose signing material.
+The job snapshots **local committed HEAD** (no pull or uncommitted changes). For each eligible platform it rebases the patches in `.build/weekly/<platform>/work/`, then tests and builds only that platform. This runs upstream code as your user and signs Android builds locally. **It does not install, push or modify your branch.** Successful builds publish artifacts, patches, platform-specific pins and the extension commit in `.build/weekly/<platform>/latest/`, retaining one `previous/`. Check the Orca terminal for results. On conflict or failure, inspect `work/.build/<platform>/` before retrying; the next attempt replaces `work/`. Port conflicting patches and update their pins together.
 
-If migrating from the previous timer, run `systemctl --user disable --now kde-connect-extensions.timer` to prevent duplicate builds. Orca does not load the old systemd environment file.
+To recreate the schedule, restore the key and build tools, run `./build.sh` first and check for an existing automation to avoid duplicates. In Orca use the name and schedule above, a 2,880-minute grace period, OMP, existing workspace (this checkout), session reuse off, and precheck `./tools/weekly.sh --check` with a 60-second timeout. Use this prompt:
 
-The job snapshots the local **committed HEAD** (not uncommitted edits or a pull from GitHub). It checks numeric release tags on [KDE Connect Android](https://github.com/KDE/kdeconnect-android/tags) and [KDE Connect desktop](https://github.com/KDE/kdeconnect-kde/tags). The initial Android pin is 28 commits past v1.37.8; the updater keeps that SHA until a newer tag appears. Desktop skips development tags such as `.80` and `.90` and targets the installed stable version, reporting newer releases until you upgrade the system package. Unknown versions and downgrades stop the run.
-
-In `.build/weekly/work`, the job imports each patch onto its old upstream base, runs `git rebase --onto` and regenerates the diffs if the base changed. New extension files stay separate. Both builds and tests run even without a release. This executes upstream build code as your user and signs the APK with your local key. **It does not install, push, or change your branch.** Successful runs publish the APK, both Linux modules, patches, pins and source commit in `.build/weekly/latest/`, retaining one `previous/`. If a run fails, inspect the Orca terminal and `.build/weekly/work/.build/{android,desktop}` before retrying; the next run replaces `work`. A conflict requires manually porting the affected patch to the new source and updating its pin together. Fix missing SDK or library dependencies before retrying.
+> Run `./tools/weekly.sh` once from the workspace root and wait. Report eligible stable tags, any pending desktop upgrade, and only the tests and artifacts produced in this run. If nothing is eligible, say so. Report any failure or conflict without retrying. Do not edit sources, resolve conflicts, install, commit, push, or expose signing material.
 
 ### Review and adopt an update
 
-Start with a clean checkout. Compare the saved commit with `git rev-parse HEAD`; rerun the job if it differs. For a release change, review the new pins, upstream changes and patches before copying them:
+Start with a clean checkout. Review the upstream changes and patches. If the saved extension commit differs from HEAD, account for any intervening changes before applying the update. **Do not replace the entire `upstream.env`**: each output contains only that platform’s pins.
 
 ```sh
-out=.build/weekly/latest
+platform=android  # or desktop
+out=.build/weekly/$platform/latest
 cat "$out/extension-commit" "$out/upstream.env"
 git rev-parse HEAD
-diff -u upstream.env "$out/upstream.env"
-# Only after review, on the same clean commit:
-cp "$out/upstream.env" .
-cp "$out/android/"*.patch android/
-cp "$out/desktop/"*.patch desktop/
-git diff -- upstream.env android desktop
-./build.sh
-git add upstream.env android/*.patch desktop/*.patch
-git commit -m 'Refresh KDE Connect upstream pins and overlays'
+# After review, edit the matching lines in upstream.env using the printed values.
+cp "$out/"*.patch "$platform/"
+git diff -- upstream.env "$platform"
+./build.sh "--$platform-only"
+git add upstream.env "$platform/"*.patch
+git commit -m "Refresh KDE Connect $platform upstream pins and overlays"
 git push
 ```
 
-Install the rebuilt modules and APK with the commands above. For a failed upgrade, restore the last working pins and patches together; desktop headers must still match the installed daemon.
+Install the rebuilt modules or APK with the commands above. For a failed upgrade, restore the last working pins and patches together; desktop headers must still match the installed daemon.
 
 ## Travel setup
 
