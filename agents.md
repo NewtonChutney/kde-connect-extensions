@@ -16,7 +16,7 @@ cd kde-connect-extensions
 adb install -r .build/app/build/outputs/apk/debug/kdeconnect-android-debug.apk
 ```
 
-`install.sh` installs only for the current systemd desktop user, sets the Qt plugin search path via `environment.d` and replaces the running daemon. Existing sessions may need a logout/login for System Settings to pick up the new search path. The Android app is **KDE Connect AI** (`org.kde.kdeconnect_tp.llm`), not an update to the store app. It has its own identity and pairing keys. Avoid running both apps at once if discovery fails.
+`install.sh` installs only for the current systemd desktop user, sets the Qt plugin search path via `environment.d` and replaces the running daemon. Existing sessions may need a logout/login for System Settings to pick up the new search path. The Android app reuses the upstream package name **`org.kde.kdeconnect_tp`** and is signed with our own key, so it **replaces the Google Play / F-Droid build** and cannot coexist with it: install ours only after uninstalling the store app, and reinstall the store app only after uninstalling ours. Pairings survive a same-key update but not a switch between store and mod builds.
 
 `./build.sh` builds both platforms, runs the Qt bridge and Android chat/clipboard tests, and assembles the APK. Use `./build.sh --desktop-only` or `./build.sh --android-only` to build and test just one platform. The combined build also recognizes this laptop’s local `.build/{jdk,sdk,rpm/usr,gradle-<version>}` toolchain. Otherwise it uses system libraries and the upstream Gradle wrapper. `.build/app` and `.build/headers` are regenerated; edit the overlays in `android/` and `desktop/` instead. `.build/` and `.signing/` are excluded from Git.
 

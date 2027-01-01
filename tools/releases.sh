@@ -3,12 +3,6 @@ repo=NewtonChutney/kde-connect-extensions
 export GH_HOST=github.com GH_PROMPT_DISABLED=1
 
 release_index() {
-    local private
-    private=$(timeout 15 gh api "repos/$repo" --jq .private)
-    if [[ $private != true ]]; then
-        echo "Refusing to publish: $repo is not private." >&2
-        return 1
-    fi
     timeout 25 gh api --paginate "repos/$repo/releases?per_page=100" \
         --jq '.[] | [.tag_name, .draft, .id] | @tsv'
 }
@@ -50,7 +44,7 @@ publish_release() (
     if [[ $platform == desktop ]]; then
         notes+=" Linux $(uname -m); requires the matching KDE Connect daemon."
     else
-        notes+=$'\n\nInstall the signed universal APK to add KDE Connect AI alongside the store app. Open it and pair with your laptop. The Linux plugins are in the separate desktop releases.'
+        notes+=$'\n\nInstall the signed universal APK to replace the store KDE Connect app (uninstall the store app first; our signing key differs). Open it and pair with your laptop. The Linux plugins are in the separate desktop releases.'
     fi
     notes+=$'\n\nSHA-256:\n\n'
     notes+=$(sha256sum "${files[@]}" | sed 's/^/    /')

@@ -79,7 +79,7 @@ latest_android=${android_tags##*$'\n'}
 [[ -n $latest_desktop && -n $latest_android ]] || { echo 'No stable release tags found' >&2; exit 1; }
 # A completed build can still need uploading. A published release, even from
 # another checkout, must not cause another build or launch the scheduled agent.
-stage='checking private GitHub releases'
+stage='checking GitHub releases'
 index=$(release_index)
 declare -A pending=() targets=([desktop]=$latest_desktop [android]=$latest_android)
 updates=()
