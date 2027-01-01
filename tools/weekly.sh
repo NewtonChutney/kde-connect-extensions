@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 cd "$(dirname "$0")/.."
 umask 077
 export GIT_TERMINAL_PROMPT=0
@@ -9,11 +10,56 @@ case ${1:-} in
     --check|'') ;;
     *) echo 'Usage: tools/weekly.sh [--check]' >&2; exit 2 ;;
 esac
-if [[ ${1:-} != --check ]]; then
-    mkdir -p "$state"
-    exec 9>"$state/lock"
-    flock -n 9 || { echo 'Weekly build already running' >&2; exit 1; }
-fi
+mkdir -p "$state"
+exec 9>"$state/lock"
+flock -n 9 || { echo 'Weekly build already running; skipping duplicate.'; exit 3; }
+
+# Orca's terminal snapshot may contain only OMP's status bar. Keep the actual
+# command output, and alert from the script even if the precheck never starts OMP.
+log=$(mktemp "$state/run.XXXXXX")
+stage='checking release tags'
+skip=false
+workspace_report() {
+    [[ -n ${ORCA_CLI_COMMAND:-} ]] || return 0
+    local comment args=()
+    comment=$(timeout 5 "$ORCA_CLI_COMMAND" worktree show --worktree active --json | jq -r '.result.worktree.comment // ""') || return 1
+    if [[ -z $comment || $comment == 'KDE Connect release:'* ]]; then
+        args+=(--comment "KDE Connect release: $1")
+    fi
+    if [[ ${2:-} == failure ]]; then args+=(--unread); fi
+    if (( ${#args[@]} )); then
+        timeout 5 "$ORCA_CLI_COMMAND" worktree set --worktree active "${args[@]}" --json >/dev/null
+    fi
+}
+
+finish() {
+    local status=$?
+    exec >&3 2>&1
+    if $skip || [[ $status == 0 && ${1:-} == --check ]]; then
+        cat "$log"
+        rm -f "$log"
+    else
+        local report=$state/last-run.log
+        mv "$log" "$report"
+        if (( status != 0 )); then
+            ln -f "$report" "$state/last-failure.log"
+            printf 'Failed: %s (exit %s). See %s/last-failure.log\n' "$stage" "$status" "$state" >>"$report"
+            timeout 5 notify-send --urgency=critical --app-name='KDE Connect extensions' \
+                'KDE Connect release failed' "$stage. See $state/last-failure.log" || echo 'Desktop notification unavailable.' >>"$report"
+            workspace_report "failed $stage. See .build/weekly/last-failure.log" failure || :
+        else
+            workspace_report "published ${updates[*]}. See .build/weekly/last-run.log" || :
+        fi
+        cat "$report"
+    fi
+    # Git maintenance can outlive its caller with an inherited descriptor.
+    flock -u 9
+    exit "$status"
+}
+exec 3>&1 >"$log" 2>&1
+trap 'finish "${1:-}"' EXIT
+date --iso-8601=seconds
+source tools/releases.sh
 revision=$(git rev-parse HEAD)
 pins=$(git show "$revision:upstream.env")
 desktop_tag=$(sed -n 's/^desktop_tag=//p' <<<"$pins")
@@ -24,44 +70,57 @@ desktop_url=https://github.com/KDE/kdeconnect-kde.git
 android_url=https://github.com/KDE/kdeconnect-android.git
 # KDE Gear uses .80/.90 development tags. Android has its own release numbering.
 tags() {
-    git ls-remote --tags --refs "$1" | sed -nE 's@.*refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$@\1@p' | sort -V
+    timeout 15 git ls-remote --tags --refs "$1" | sed -nE 's@.*refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$@\1@p' | sort -V
 }
 desktop_tags=$(tags "$desktop_url" | awk -F. '$3 < 80')
 android_tags=$(tags "$android_url")
 latest_desktop=${desktop_tags##*$'\n'}
 latest_android=${android_tags##*$'\n'}
 [[ -n $latest_desktop && -n $latest_android ]] || { echo 'No stable release tags found' >&2; exit 1; }
-# Count successful builds even before the user adopts the new pins. Also honor
-# the last paired build from before desktop and Android had separate outputs.
-new_release() {
-    local platform=$1 base=$2 latest=$3 file previous
-    for file in "$state/latest/upstream.env" "$state/$platform/latest/upstream.env"; do
+# A completed build can still need uploading. A published release, even from
+# another checkout, must not cause another build or launch the scheduled agent.
+stage='checking private GitHub releases'
+index=$(release_index)
+declare -A pending=() targets=([desktop]=$latest_desktop [android]=$latest_android)
+updates=()
+for platform in desktop android; do
+    latest=${targets[$platform]}
+    if published "$platform-$latest"; then
+        echo "$platform-$latest already published."
+        continue
+    fi
+    dir=$state/$platform/latest
+    if [[ -f $dir/upstream.env ]] && grep -Fxq "${platform}_tag=$latest" "$dir/upstream.env"; then
+        pending[$platform]=$dir
+        updates+=("$platform")
+        echo "$platform-$latest ready for upload."
+        continue
+    fi
+    base_var=${platform}_tag
+    base=${!base_var}
+    for file in "$state/latest/upstream.env" "$dir/upstream.env"; do
         [[ -f $file ]] || continue
-        previous=$(sed -n "s/^${platform}_tag=//p" "$file") || exit 1
-        base=$(printf '%s\n' "$base" "$previous" | sort -V | tail -1) || exit 1
+        previous=$(sed -n "s/^${platform}_tag=//p" "$file")
+        base=$(printf '%s\n' "$base" "$previous" | sort -V | tail -1)
     done
     echo "$platform: last $base, latest stable $latest"
-    [[ $latest != "$base" ]] && printf '%s\n' "$base" "$latest" | sort -VC
-}
-
-updates=()
-if new_release desktop "$desktop_tag" "$latest_desktop"; then
-    installed=v$(kdeconnect-cli --version | awk '{print $NF}')
-    if [[ $installed == "$latest_desktop" ]]; then
-        updates+=(desktop)
-    else
-        echo "Pending $latest_desktop: installed $installed does not match the newest desktop ABI."
+    if [[ $latest == "$base" ]] || ! printf '%s\n' "$base" "$latest" | sort -VC; then continue; fi
+    if [[ $platform == desktop ]]; then
+        installed=v$(kdeconnect-cli --version | awk '{print $NF}')
+        if [[ $installed != "$latest" ]]; then
+            echo "Pending $latest: installed $installed does not match the newest desktop ABI."
+            continue
+        fi
     fi
-fi
-if new_release android "$android_tag" "$latest_android"; then
-    updates+=(android)
-fi
+    updates+=("$platform")
+done
 if (( ${#updates[@]} == 0 )); then
-    echo 'No eligible new release tags.'
+    skip=true
+    echo 'No new stable tags or pending releases.'
     if [[ ${1:-} == --check ]]; then exit 3; fi
     exit 0
 fi
-echo "New tags ready for: ${updates[*]}"
+echo "Release work ready for: ${updates[*]}"
 if [[ ${1:-} == --check ]]; then exit 0; fi
 
 # Turn the standalone diffs into a temporary commit stack against the old base.
@@ -134,14 +193,29 @@ build_release() (
     rm -rf "$output/previous"
     if [[ -d $output/latest ]]; then mv "$output/latest" "$output/previous"; fi
     mv result "$output/latest"
-    echo "Tests passed; review $output/latest before installing."
+    echo "Tests passed; staged $output/latest."
 )
 
 # Run sequentially to limit memory. Keep errexit inside each isolated build
 # while collecting failures so a conflict cannot block the other platform.
-failed=0
+failures=()
 for platform in "${updates[@]}"; do
-    build_release "$platform" &
-    wait "$!" || failed=1
+    tag=${targets[$platform]}
+    if [[ -z ${pending[$platform]:-} ]]; then
+        stage="building $platform $tag"
+        echo "$stage"
+        build_release "$platform" &
+        if ! wait "$!"; then
+            failures+=("$stage")
+            continue
+        fi
+    fi
+    stage="publishing $platform $tag"
+    echo "$stage"
+    publish_release "$platform" "$tag" "$state/$platform/latest" &
+    if ! wait "$!"; then failures+=("$stage"); fi
 done
-exit "$failed"
+if (( ${#failures[@]} )); then
+    stage="${failures[*]}"
+    exit 1
+fi
