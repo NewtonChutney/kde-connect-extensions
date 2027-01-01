@@ -29,7 +29,7 @@ From the project root, with the Android prerequisites above and the JDK on `PATH
 adb install -r .build/app/build/outputs/apk/debug/kdeconnect-android-debug.apk
 ```
 
-Android releases use the title `KDE Connect mod apk v<version>`, Git tag `android-v<version>` and signed universal APK `kde-connect-ai-v<version>.apk`. For example, `android-v1.37.8` is titled `KDE Connect mod apk v1.37.8`. The app keeps the upstream version name with an `-llm` suffix. Its Android update code is `upstream versionCode × 100 + revision` (starting at 1), so stable releases can update the original development build. The weekly job requires the existing signing key and will not generate a replacement.
+Android releases use the title `KDE Connect mod apk v<version>`, Git tag `android-v<version>` and signed universal APK `kde-connect-mod-v<version>.apk`. For example, `android-v1.37.8` is titled `KDE Connect mod apk v1.37.8`. The app keeps the upstream version name with an `-llm` suffix. Its Android update code is `upstream versionCode × 100 + revision` (starting at 1), so stable releases can update the original development build. The weekly job requires the existing signing key and will not generate a replacement.
 
 ## Weekly updates
 

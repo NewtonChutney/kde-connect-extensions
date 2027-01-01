@@ -186,7 +186,7 @@ build_release() (
         android_revision=$(git -C .build/android rev-parse "refs/tags/$latest_android^{commit}")
         printf 'android_tag=%s\nandroid_revision=%s\n' "$latest_android" "$android_revision" >upstream.env
         ./build.sh --android-only
-        cp .build/app/build/outputs/apk/debug/kdeconnect-android-debug.apk "result/kde-connect-ai-$latest_android.apk"
+        cp .build/app/build/outputs/apk/debug/kdeconnect-android-debug.apk "result/$(android_asset "$latest_android")"
     fi
     cp upstream.env "$platform"/*.patch result/
     printf '%s\n' "$revision" >result/extension-commit

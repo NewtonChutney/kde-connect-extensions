@@ -17,6 +17,10 @@ published() {
     awk -v tag="$1" '$1 == tag && $2 == "false" {found=1} END {exit !found}' <<<"$index"
 }
 
+android_asset() {
+    printf 'kde-connect-mod-%s.apk' "$1"
+}
+
 release_title() {
     case $1 in
         android) printf 'KDE Connect mod apk %s' "$2" ;;
@@ -35,7 +39,7 @@ publish_release() (
     [[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid extension commit'; exit 1; }
     case $platform in
         desktop) files=(kdeconnect_clipboard.so kdeconnect_llm.so) ;;
-        android) files=("kde-connect-ai-$tag.apk") ;;
+        android) files=("$(android_asset "$tag")") ;;
         *) exit 1 ;;
     esac
     for file in "${files[@]}"; do
